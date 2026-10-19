@@ -138,6 +138,8 @@ open class JXPagingListContainerView: UIView {
     private var containerVC: JXPagingListContainerViewController!
     private var willAppearIndex: Int = -1
     private var willDisappearIndex: Int = -1
+    //点击切换到从未展示过的index时，目标cell尚未创建，appear回调被推迟，记录待触发的index
+    private var pendingAppearIndex: Int = -1
 
     public init(dataSource: JXPagingListContainerViewDataSource, type: JXPagingListContainerType = .collectionView) {
         self.dataSource = dataSource
@@ -272,16 +274,45 @@ open class JXPagingListContainerView: UIView {
         }
         willAppearIndex = -1
         willDisappearIndex = -1
-        if currentIndex != index {
-            listWillDisappear(at: currentIndex)
-            listWillAppear(at: index)
-            listDidDisappear(at: currentIndex)
-            listDidAppear(at: index)
+        if currentIndex == index && pendingAppearIndex == -1 {
+            return
         }
+        if pendingAppearIndex != -1 {
+            //上一次点击的目标列表还处于等待cell创建状态，直接作废。
+            //它从未触发过appear回调，无需disappear；currentIndex的disappear回调在上一次点击时已经触发过，不能重复触发
+            pendingAppearIndex = -1
+        }else {
+            listWillDisappear(at: currentIndex)
+            listDidDisappear(at: currentIndex)
+        }
+        if type == .collectionView {
+            let targetIndexPath = IndexPath(item: index, section: 0)
+            if collectionView.cellForItem(at: targetIndexPath) == nil {
+                //无动画切换时contentOffset已经就位，先尝试同步完成布局，让目标cell创建出来
+                collectionView.layoutIfNeeded()
+            }
+            if collectionView.cellForItem(at: targetIndexPath) == nil {
+                //目标index从未展示过，且正处于动画滚动中，目标cell尚未创建。
+                //此时list无法挂载到cell、frame无效，推迟到滚动结束后再触发appear回调，
+                //避免业务侧在listDidAppear（如发起请求、计算cell高度）执行时frame为空
+                pendingAppearIndex = index
+                return
+            }
+        }
+        listWillAppear(at: index)
+        listDidAppear(at: index)
     }
 
     public func reloadData() {
         guard let dataSource = dataSource else { return }
+        if pendingAppearIndex != -1 {
+            //存在等待中的点击切换：先同步currentIndex（该列表appear回调从未触发，且马上要被重建，无需补发回调）
+            let index = pendingAppearIndex
+            pendingAppearIndex = -1
+            if checkIndexValid(index) {
+                currentIndex = index
+            }
+        }
         if currentIndex < 0 || currentIndex >= dataSource.numberOfLists(in: self) {
             defaultSelectedIndex = 0
             currentIndex = 0
@@ -297,12 +328,31 @@ open class JXPagingListContainerView: UIView {
             scrollView.contentSize = CGSize(width: scrollView.bounds.size.width*CGFloat(dataSource.numberOfLists(in: self)), height: scrollView.bounds.size.height)
         }else {
             collectionView.reloadData()
+            //先完成布局，确保currentIndex对应cell创建出来，listWillAppear时list才能正确挂载到cell并获得有效frame
+            collectionView.layoutIfNeeded()
         }
         listWillAppear(at: currentIndex)
         listDidAppear(at: currentIndex)
     }
 
     //MARK: - Private
+    private func flushPendingClickAppearIfNeeded() {
+        if pendingAppearIndex == -1 {
+            return
+        }
+        let index = pendingAppearIndex
+        pendingAppearIndex = -1
+        guard checkIndexValid(index) else {
+            return
+        }
+        if type == .collectionView &&
+            collectionView.cellForItem(at: IndexPath(item: index, section: 0)) == nil {
+            //目标cell仍未创建（如滚动被打断等极端场景），交由常规滚动生命周期处理
+            return
+        }
+        listWillAppear(at: index)
+        listDidAppear(at: index)
+    }
     func initListIfNeeded(at index: Int) {
         guard let dataSource = dataSource else { return }
         if dataSource.listContainerView(self, canInitListAt: index) == false {
@@ -537,6 +587,8 @@ extension JXPagingListContainerView: UICollectionViewDataSource, UICollectionVie
     }
 
     public func scrollViewWillBeginDragging(_ scrollView: UIScrollView) {
+        //用户手动接管滚动，取消点击切换的延迟appear，交由常规滚动生命周期处理
+        pendingAppearIndex = -1
         delegate?.listContainerViewWillBeginDragging(self)
     }
 
@@ -547,6 +599,8 @@ extension JXPagingListContainerView: UICollectionViewDataSource, UICollectionVie
     }
 
     public func scrollViewDidEndScrollingAnimation(_ scrollView: UIScrollView) {
+        //点击切换的动画滚动结束，目标cell已创建，补发被推迟的appear回调
+        flushPendingClickAppearIfNeeded()
         delegate?.listContainerViewDidEndScrolling(self)
     }
 }
