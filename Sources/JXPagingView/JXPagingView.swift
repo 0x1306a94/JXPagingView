@@ -322,6 +322,7 @@ extension JXPagingView: UITableViewDataSource, UITableViewDelegate {
         if listContainerView.frame != cell.bounds {
             listContainerView.frame = cell.bounds
         }
+        cell.accessibilityElements = [listContainerView]
         return cell
     }
 

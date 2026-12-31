@@ -193,6 +193,9 @@
     if (!CGRectEqualToRect(self.listContainerView.frame, cell.bounds)) {
         self.listContainerView.frame = cell.bounds;
     }
+    if (self.listContainerView) {
+        cell.accessibilityElements = @[self.listContainerView];
+    }
     return cell;
 }
 

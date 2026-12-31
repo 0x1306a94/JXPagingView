@@ -270,12 +270,17 @@
         //    self.view = [[UIView alloc] init];
         //}
         //所以，总感觉是把UIViewController当做普通view使用，导致了系统内部的bug。所以，缓兵之计就是用下面的方法，暂时解决问题。
+        UIView *listView = [list listView];
         if ([list isKindOfClass:[UIViewController class]]) {
-            [list listView].frame = cell.contentView.bounds;
+            listView.frame = cell.contentView.bounds;
         } else {
-            [list listView].frame = cell.bounds;
+            listView.frame = cell.bounds;
         }
-        [cell.contentView addSubview:[list listView]];
+        [cell.contentView addSubview:listView];
+        listView.accessibilityElementsHidden = (indexPath.item != self.currentIndex);
+        cell.accessibilityElements = listView ? @[listView] : nil;
+    } else {
+        cell.accessibilityElements = nil;
     }
     return cell;
 }
@@ -489,18 +494,23 @@
 
     switch (self.containerType) {
         case JXPagerListContainerType_ScrollView: {
-            [list listView].frame = CGRectMake(index*self.scrollView.bounds.size.width, 0, self.scrollView.bounds.size.width, self.scrollView.bounds.size.height);
-            [self.scrollView addSubview:[list listView]];
+            UIView *listView = [list listView];
+            listView.frame = CGRectMake(index*self.scrollView.bounds.size.width, 0, self.scrollView.bounds.size.width, self.scrollView.bounds.size.height);
+            [self.scrollView addSubview:listView];
+            listView.accessibilityElementsHidden = (index != self.currentIndex);
             break;
         }
         case JXPagerListContainerType_CollectionView: {
+            UIView *listView = [list listView];
+            listView.accessibilityElementsHidden = (index != self.currentIndex);
             UICollectionViewCell *cell = [self.collectionView cellForItemAtIndexPath:[NSIndexPath indexPathForItem:index inSection:0]];
             if (cell != nil) {
                 for (UIView *subview in cell.contentView.subviews) {
                     [subview removeFromSuperview];
                 }
-                [list listView].frame = cell.contentView.bounds;
-                [cell.contentView addSubview:[list listView]];
+                listView.frame = cell.contentView.bounds;
+                [cell.contentView addSubview:listView];
+                cell.accessibilityElements = listView ? @[listView] : nil;
             }
             break;
         }
@@ -550,12 +560,14 @@
                     }
                 }
             }else {
+                UIView *listView = [list listView];
                 UICollectionViewCell *cell = [self.collectionView cellForItemAtIndexPath:[NSIndexPath indexPathForItem:index inSection:0]];
                 for (UIView *subview in cell.contentView.subviews) {
                     [subview removeFromSuperview];
                 }
-                [list listView].frame = cell.contentView.bounds;
-                [cell.contentView addSubview:[list listView]];
+                listView.frame = cell.contentView.bounds;
+                [cell.contentView addSubview:listView];
+                cell.accessibilityElements = listView ? @[listView] : nil;
 
                 if (list && [list respondsToSelector:@selector(listWillAppear)]) {
                     [list listWillAppear];
@@ -574,6 +586,7 @@
         return;
     }
     self.currentIndex = index;
+    [self updateListAccessibilityForCurrentIndex:index];
     id<JXPagerViewListViewDelegate> list = _validListDict[@(index)];
     if (list && [list respondsToSelector:@selector(listDidAppear)]) {
         [list listDidAppear];
@@ -585,6 +598,20 @@
     if (self.delegate && [self.delegate respondsToSelector:@selector(listContainerView:listDidAppearAtIndex:)]) {
         [self.delegate listContainerView:self listDidAppearAtIndex:index];
     }
+}
+
+- (void)updateListAccessibilityForCurrentIndex:(NSInteger)currentIndex {
+    [_validListDict enumerateKeysAndObjectsUsingBlock:^(NSNumber * _Nonnull key, id<JXPagerViewListViewDelegate>  _Nonnull list, BOOL * _Nonnull stop) {
+        UIView *listView = [list listView];
+        listView.accessibilityElementsHidden = (key.integerValue != currentIndex);
+        if (self.containerType == JXPagerListContainerType_CollectionView && key.integerValue == currentIndex) {
+            UICollectionViewCell *cell = [self.collectionView cellForItemAtIndexPath:[NSIndexPath indexPathForItem:currentIndex inSection:0]];
+            if (cell && listView) {
+                cell.accessibilityElements = @[listView];
+            }
+        }
+    }];
+    UIAccessibilityPostNotification(UIAccessibilityLayoutChangedNotification, nil);
 }
 
 - (void)listWillDisappear:(NSInteger)index {

@@ -373,13 +373,18 @@ open class JXPagingListContainerView: UIView {
         validListDict[index] = list
         switch type {
             case .scrollView:
-                list.listView().frame = CGRect(x: CGFloat(index)*scrollView.bounds.size.width, y: 0, width: scrollView.bounds.size.width, height: scrollView.bounds.size.height)
-                scrollView.addSubview(list.listView())
+                let listView = list.listView()
+                listView.frame = CGRect(x: CGFloat(index)*scrollView.bounds.size.width, y: 0, width: scrollView.bounds.size.width, height: scrollView.bounds.size.height)
+                scrollView.addSubview(listView)
+                listView.accessibilityElementsHidden = (index != currentIndex)
             case .collectionView:
+                let listView = list.listView()
+                listView.accessibilityElementsHidden = (index != currentIndex)
                 if let cell = collectionView.cellForItem(at: IndexPath(item: index, section: 0)) {
                     cell.contentView.subviews.forEach { $0.removeFromSuperview() }
-                    list.listView().frame = cell.contentView.bounds
-                    cell.contentView.addSubview(list.listView())
+                    listView.frame = cell.contentView.bounds
+                    cell.contentView.addSubview(listView)
+                    cell.accessibilityElements = [listView]
                 }
         }
     }
@@ -418,10 +423,12 @@ open class JXPagingListContainerView: UIView {
                     vc.beginAppearanceTransition(true, animated: false)
                 }
             }else {
+                let listView = list.listView()
                 let cell = collectionView.cellForItem(at: IndexPath(item: index, section: 0))
                 cell?.contentView.subviews.forEach { $0.removeFromSuperview() }
-                list.listView().frame = cell?.contentView.bounds ?? CGRect.zero
-                cell?.contentView.addSubview(list.listView())
+                listView.frame = cell?.contentView.bounds ?? CGRect.zero
+                cell?.contentView.addSubview(listView)
+                cell?.accessibilityElements = [listView]
                 list.listWillAppear()
                 if let vc = list as? UIViewController {
                     vc.beginAppearanceTransition(true, animated: false)
@@ -435,12 +442,25 @@ open class JXPagingListContainerView: UIView {
             return
         }
         currentIndex = index
+        updateListAccessibility(forCurrentIndex: index)
         let list = validListDict[index]
         list?.listDidAppear()
         if let vc = list as? UIViewController {
             vc.endAppearanceTransition()
         }
         delegate?.listContainerView(self, listDidAppearAt: index)
+    }
+
+    private func updateListAccessibility(forCurrentIndex currentIndex: Int) {
+        for (key, list) in validListDict {
+            let listView = list.listView()
+            listView.accessibilityElementsHidden = (key != currentIndex)
+            if type == .collectionView, key == currentIndex,
+               let cell = collectionView.cellForItem(at: IndexPath(item: currentIndex, section: 0)) {
+                cell.accessibilityElements = [listView]
+            }
+        }
+        UIAccessibility.post(notification: .layoutChanged, argument: nil)
     }
 
     private func listWillDisappear(at index: Int) {
@@ -511,13 +531,18 @@ extension JXPagingListContainerView: UICollectionViewDataSource, UICollectionVie
         cell.contentView.backgroundColor = listCellBackgroundColor
         cell.contentView.subviews.forEach { $0.removeFromSuperview() }
         let list = validListDict[indexPath.item]
-        if list != nil {
+        if let list = list {
+            let listView = list.listView()
             if list is UIViewController {
-                list?.listView().frame = cell.contentView.bounds
+                listView.frame = cell.contentView.bounds
             }else {
-                list?.listView().frame = cell.bounds
+                listView.frame = cell.bounds
             }
-            cell.contentView.addSubview(list!.listView())
+            cell.contentView.addSubview(listView)
+            listView.accessibilityElementsHidden = (indexPath.item != currentIndex)
+            cell.accessibilityElements = [listView]
+        } else {
+            cell.accessibilityElements = nil
         }
         return cell
     }
